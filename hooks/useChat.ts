@@ -7,19 +7,24 @@ import { createClient } from "@/lib/supabase/client";
 export function useChat() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  const [sessionLoading, setSessionLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const sessionCreated = useRef(false);
 
   const startNewSession = useCallback(async () => {
+    setSessionLoading(true);
     try {
       const supabase = createClient();
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user) {
+        setError("အကောင့်အချက်အလက် မရရှိပါ။ ပြန်လည်ဝင်ရောက်ပါ။");
+        return;
+      }
 
-      const { data } = await supabase
+      const { data, error: sessionError } = await supabase
         .from("chat_sessions")
         .insert({
           user_id: user.id,
@@ -28,13 +33,23 @@ export function useChat() {
         .select()
         .single();
 
+      if (sessionError || !data) {
+        throw new Error("စကားပြောခန်း စတင်၍မရပါ။");
+      }
+
       if (data) {
         setSessionId(data.id);
         setMessages([]);
         setError(null);
       }
-    } catch {
-      setError("စကားပြောခန်း စတင်၍မရပါ။");
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "စကားပြောခန်း စတင်၍မရပါ။",
+      );
+    } finally {
+      setSessionLoading(false);
     }
   }, []);
 
@@ -47,35 +62,45 @@ export function useChat() {
 
   const sendMessage = useCallback(
     async (message: string, lat?: number, lng?: number) => {
-      if (!sessionId || !message.trim()) return;
+      const trimmedMessage = message.trim();
+      if (!sessionId || !trimmedMessage || loading) return;
 
       const tempUserMsg: ChatMessage = {
         id: crypto.randomUUID(),
         session_id: sessionId,
         role: "user",
-        content: message,
+        content: trimmedMessage,
         metadata: { lat, lng },
         created_at: new Date().toISOString(),
       };
 
       setMessages((prev) => [...prev, tempUserMsg]);
       setLoading(true);
+      setError(null);
 
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            message,
+            message: trimmedMessage,
             session_id: sessionId,
             lat,
             lng,
           }),
         });
 
-        if (!res.ok) throw new Error("Chat failed");
-
-        const data = await res.json();
+        const data = (await res.json().catch(() => ({}))) as Record<
+          string,
+          unknown
+        >;
+        if (!res.ok) {
+          const reason =
+            (typeof data.reply === "string" && data.reply) ||
+            (typeof data.error === "string" && data.error) ||
+            "တောင်းဆိုမှု မအောင်မြင်ပါ။ ထပ်မံကြိုးစားပါ။";
+          throw new Error(reason);
+        }
 
         const reply = typeof data.reply === "string" ? data.reply : "";
         const rawComponents = Array.isArray(data.ui_components) ? data.ui_components : [];
@@ -99,6 +124,9 @@ export function useChat() {
         };
 
         setMessages((prev) => [...prev, assistantMsg]);
+        if (typeof data.session_id === "string") {
+          setSessionId(data.session_id);
+        }
       } catch (err) {
         const reason = err instanceof Error ? err.message : "တစ်ခုခုမှားယွင်းသွားပါသည်။";
         setError(reason);
@@ -106,9 +134,10 @@ export function useChat() {
           id: crypto.randomUUID(),
           session_id: sessionId,
           role: "assistant",
-          content: "ဝမ်းနည်းပါသည်။ တစ်ခုခုမှားယွင်းသွားပါသည်။",
+          content: reason,
           metadata: {
-            ui_components: [{ type: "text", props: { content: "ဝမ်းနည်းပါသည်။ တစ်ခုခုမှားယွင်းသွားပါသည်။" } }],
+            ui_components: [{ type: "text", props: { content: reason } }],
+            error: true,
           },
           created_at: new Date().toISOString(),
         };
@@ -117,12 +146,13 @@ export function useChat() {
         setLoading(false);
       }
     },
-    [sessionId]
+    [loading, sessionId]
   );
 
   return {
     messages,
     loading,
+    sessionLoading,
     error,
     sessionId,
     sendMessage,

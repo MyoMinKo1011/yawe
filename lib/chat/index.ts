@@ -1,5 +1,6 @@
 import OpenAI from "openai";
-import type { AIResponse, NearbyPlace, GeoPosition, UIComponent, UIComponentType } from "@/lib/types";
+import type { AIResponse, NearbyPlace, GeoPosition } from "@/lib/types";
+import { normalizeAIResponse } from "@/lib/chat/response";
 
 let client: OpenAI | null = null;
 
@@ -27,14 +28,14 @@ const SYSTEM_PROMPT = [
   "5. မြန်မာဘာသာဖြင့်သာ ပြန်ဖြေပါ။",
   "6. quick_actions component ကို လုံးဝ မသုံးရ။",
   "",
-  "UI Components (place_cards, place_detail တွင် လမ်းညွှန်နှင့်သိမ်းရန်ခလုတ်များ အလိုလျောက်ပါသည်):",
+  "UI Components (နေရာအချက်အလက်ကို ပြန်ကူးမရေးပါနှင့်။ available_places မှ place_id ကိုသာ ရည်ညွှန်းပါ):",
   '  {"type": "text",      "props": {"content": "..."}}',
-  '  {"type": "map",       "props": {"center": {"lat":N,"lng":N}, "zoom":N, "markers":[{...}]}}',
-  '  {"type": "place_cards",   "props": {"title":"...", "places":[{...}], "layout":"scroll|grid|list"}}',
-  '  {"type": "place_detail",  "props": {"place": {...}}}',
+  '  {"type": "map",       "props": {"place_ids":["database-uuid"], "zoom":N}}',
+  '  {"type": "place_cards",   "props": {"title":"...", "place_ids":["database-uuid"], "layout":"scroll|grid|list", "show":["rating","distance"]}}',
+  '  {"type": "place_detail",  "props": {"place_id":"database-uuid"}}',
   '  {"type": "tour_timeline", "props": {"title":"...", "stops":[{place_id, stop_order, estimated_duration_min, tips}]}}',
-  '  {"type": "comparison",    "props": {"title":"...", "columns":["","Name1","Name2"], "rows":[{label, values}]}}',
-  '  {"type": "image_gallery", "props": {"title":"...", "images":["url1","url2"]}}',
+  '  {"type": "comparison",    "props": {"title":"...", "place_ids":["database-uuid"], "fields":["rating","price_range","distance_km"]}}',
+  '  {"type": "image_gallery", "props": {"title":"...", "place_id":"database-uuid"}}',
   "",
   "RESPONSE FORMAT — Your entire response MUST be exactly this JSON object:",
   '{',
@@ -51,7 +52,11 @@ const SYSTEM_PROMPT = [
   "ယနေ့ရက်စွဲ: " + new Date().toISOString().split("T")[0],
 ].join("\n");
 
-import { INTENT_PROMPT, type SearchIntent } from "@/lib/chat/intent";
+import {
+  INTENT_PROMPT,
+  normalizeSearchIntent,
+  type SearchIntent,
+} from "@/lib/chat/intent";
 
 export async function extractIntent(message: string): Promise<SearchIntent | null> {
   try {
@@ -77,7 +82,7 @@ export async function extractIntent(message: string): Promise<SearchIntent | nul
     const jsonMatch = jsonStr.match(/\{[\s\S]*\}/);
     if (!jsonMatch) return null;
 
-    return JSON.parse(jsonMatch[0]) as SearchIntent;
+    return normalizeSearchIntent(JSON.parse(jsonMatch[0]));
   } catch {
     return null;
   }
@@ -156,72 +161,7 @@ export async function chatWithAI(
     };
   }
 
-  try {
-    let jsonStr = content.trim();
-
-    if (jsonStr.startsWith("```")) {
-      jsonStr = jsonStr.replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "").trim();
-    }
-
-    const jsonMatch = jsonStr.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      return {
-        reply: content,
-        ui_components: [{ type: "text", props: { content } }],
-        places: availablePlaces,
-      };
-    }
-
-    const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>;
-
-    let ui_components: UIComponent[] = [];
-    let reply = "";
-
-    if (Array.isArray(parsed.ui_components)) {
-      reply = typeof parsed.reply === "string" ? parsed.reply : "";
-      ui_components = parsed.ui_components.map((c) => ({
-        type: (c as Record<string, unknown>).type as UIComponentType || "text",
-        props: ((c as Record<string, unknown>).props as Record<string, unknown>) ?? {},
-      }));
-    } else if (typeof parsed.type === "string" && parsed.props) {
-      ui_components = [{
-        type: parsed.type as UIComponentType,
-        props: parsed.props as Record<string, unknown>,
-      }];
-      reply = typeof parsed.reply === "string" ? parsed.reply : "";
-    } else if (typeof parsed.reply === "string") {
-      reply = parsed.reply;
-      ui_components = [{ type: "text", props: { content: reply } }];
-    } else {
-      ui_components = [{ type: "text", props: { content: content } }];
-      reply = content;
-    }
-
-    const enrichedPlaces = ui_components.flatMap((c) => {
-      if (c.type === "place_cards" && c.props?.places) {
-        return c.props.places as NearbyPlace[];
-      }
-      if (c.type === "place_detail" && c.props?.place) {
-        return [c.props.place as NearbyPlace];
-      }
-      return [];
-    });
-
-    return {
-      reply: reply || (ui_components[0]?.props?.content as string) || content,
-      ui_components: ui_components.map((c) => ({
-        ...c,
-        props: c.props ?? {},
-      })),
-      places: enrichedPlaces.length > 0 ? enrichedPlaces : availablePlaces,
-    };
-  } catch {
-    return {
-      reply: content,
-      ui_components: [{ type: "text", props: { content } }],
-      places: availablePlaces,
-    };
-  }
+  return normalizeAIResponse(content, availablePlaces);
 }
 
 export async function generateTour(

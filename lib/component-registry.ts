@@ -11,7 +11,7 @@ type ComponentRegistry = Record<
   ComponentType<ComponentBlockProps> | null
 >;
 
-let registry: ComponentRegistry = {};
+const registry: ComponentRegistry = {};
 
 export function registerComponent(
   type: string,

@@ -38,26 +38,46 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const category = searchParams.get("category");
   const q = searchParams.get("q");
-  const limit = Math.min(parseInt(searchParams.get("limit") ?? "100"), 500);
+  const requestedLimit = Number.parseInt(searchParams.get("limit") ?? "100", 10);
+  const limit = Number.isFinite(requestedLimit)
+    ? Math.min(Math.max(requestedLimit, 1), 500)
+    : 100;
 
   const supabase = await createSupabaseServer();
-  let query = supabase.from("places").select("*").limit(limit);
+  let query = supabase
+    .from("places")
+    .select("*", { count: "exact" })
+    .limit(limit);
 
   if (category) {
     query = query.eq("category", category);
   }
   if (q) {
-    query = query.or(`name.ilike.%${q}%,description.ilike.%${q}%`);
+    const safeQuery = q
+      .replace(/[,().:*"'\\]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    if (safeQuery) {
+      query = query.or(
+        `name.ilike.%${safeQuery}%,description.ilike.%${safeQuery}%`,
+      );
+    }
   }
 
-  const { data, error } = await query.order("created_at", { ascending: false });
+  const { data, error, count } = await query.order("updated_at", {
+    ascending: false,
+  });
 
   if (error) {
     console.error("GET /api/admin/places error:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ places: data ?? [], total: data?.length ?? 0 });
+  return NextResponse.json({
+    places: data ?? [],
+    total: count ?? data?.length ?? 0,
+  });
 }
 
 export async function POST(request: NextRequest) {

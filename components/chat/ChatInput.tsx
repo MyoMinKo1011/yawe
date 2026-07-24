@@ -7,15 +7,16 @@ import { Send } from "lucide-react";
 interface ChatInputProps {
   onSubmit: (message: string) => void;
   loading: boolean;
+  disabled?: boolean;
 }
 
-export function ChatInput({ onSubmit, loading }: ChatInputProps) {
+export function ChatInput({ onSubmit, loading, disabled = false }: ChatInputProps) {
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    if (!input.trim() || loading) return;
+    if (!input.trim() || loading || disabled) return;
     onSubmit(input.trim());
     setInput("");
   };
@@ -46,14 +47,17 @@ export function ChatInput({ onSubmit, loading }: ChatInputProps) {
         onKeyDown={handleKeyDown}
         placeholder="ပြည်မြို့အကြောင်း မေးမြန်းပါ..."
         rows={1}
-        className="flex-1 resize-none bg-transparent text-sm placeholder:text-muted-foreground focus-visible:outline-none max-h-32 py-0.5 leading-relaxed"
+        aria-label="မေးခွန်း"
+        disabled={disabled}
+        className="flex-1 resize-none bg-transparent text-sm placeholder:text-muted-foreground focus-visible:outline-none max-h-32 py-1 leading-relaxed disabled:cursor-not-allowed disabled:opacity-60"
       />
 
       <Button
         type="submit"
         size="sm"
         className="h-8 w-8 rounded-full p-0 shrink-0 mb-0.5"
-        disabled={!input.trim() || loading}
+        disabled={!input.trim() || loading || disabled}
+        aria-label="မေးခွန်းပို့ရန်"
       >
         <Send size={14} />
       </Button>

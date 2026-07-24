@@ -17,8 +17,13 @@ export default function ImportExportPage() {
     const res = await fetch("/api/admin/places?limit=1000");
     if (!res.ok) return;
     const data = await res.json();
-    const exportData = data.places.map(
-      ({ id, created_at, updated_at, ...rest }: Record<string, unknown>) => rest
+    const exportData = (data.places as Record<string, unknown>[]).map(
+      (place) =>
+        Object.fromEntries(
+          Object.entries(place).filter(
+            ([key]) => !["id", "created_at", "updated_at"].includes(key),
+          ),
+        ),
     );
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);

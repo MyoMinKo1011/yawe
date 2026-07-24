@@ -85,12 +85,19 @@ function extractComponents(msg: ChatMessageType): {
 
 export function ChatMessage({ message, displayName, avatarUrl, onAction, disabled }: ChatMessageProps) {
   const isUser = message.role === "user";
+  const isError = !isUser && message.metadata?.error === true;
   const { components, places } = isUser
     ? { components: [], places: [] }
     : extractComponents(message);
 
   return (
-    <div className={cn("flex gap-2.5 sm:gap-3 animate-fade-in", isUser && "flex-row-reverse")}>
+    <article
+      className={cn(
+        "flex gap-2.5 sm:gap-3 animate-fade-in",
+        isUser && "flex-row-reverse",
+      )}
+      aria-label={isUser ? "သင်၏မေးခွန်း" : "ywae အဖြေ"}
+    >
       <div className={cn("h-7 w-7 sm:h-8 sm:w-8 shrink-0 mt-0.5", isUser ? "overflow-hidden rounded-full" : "")}>
         {isUser ? (
           <Avatar
@@ -100,22 +107,32 @@ export function ChatMessage({ message, displayName, avatarUrl, onAction, disable
             className="h-full w-full"
           />
         ) : (
-          <div className="h-full w-full rounded-full bg-primary/10 flex items-center justify-center">
+          <div className="h-full w-full rounded-xl bg-primary/10 flex items-center justify-center ring-1 ring-primary/10">
             <Sparkles size={16} className="text-primary" />
           </div>
         )}
       </div>
       <div className={cn("flex-1 min-w-0", isUser && "flex flex-col items-end")}>
         {isUser ? (
-          <div className="bg-muted rounded-2xl rounded-tr-md px-3 sm:px-4 py-2 max-w-[85%] sm:max-w-[75%]">
+          <div className="bg-primary text-primary-foreground rounded-2xl rounded-tr-md px-3.5 sm:px-4 py-2.5 max-w-[88%] sm:max-w-[75%] shadow-sm">
             <p className="text-sm break-words leading-relaxed">{message.content}</p>
           </div>
         ) : (
-          <div className="min-w-0 max-w-full">
-            <DynamicRenderer components={components as never} places={places as never} onAction={onAction} disabled={disabled} />
+          <div className="min-w-0 max-w-full space-y-1.5">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              ywae guide
+            </p>
+            <div
+              className={cn(
+                "rounded-2xl rounded-tl-md border border-border/70 bg-card/90 p-4 shadow-sm sm:p-5",
+                isError && "border-destructive/20 bg-destructive/5",
+              )}
+            >
+              <DynamicRenderer components={components as never} places={places as never} onAction={onAction} disabled={disabled} />
+            </div>
           </div>
         )}
       </div>
-    </div>
+    </article>
   );
 }

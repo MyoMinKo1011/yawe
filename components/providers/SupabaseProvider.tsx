@@ -49,13 +49,17 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    let active = true;
+
     try {
       supabaseRef.current = createBrowserClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
       );
     } catch {
-      setLoading(false);
+      queueMicrotask(() => {
+        if (active) setLoading(false);
+      });
       return;
     }
 
@@ -64,6 +68,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } =     supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+      if (!active) return;
       setUser(session?.user ?? null);
       if (session?.user) {
         supabase
@@ -72,6 +77,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
           .eq("id", session.user.id)
           .single()
           .then((result: { data: unknown }) => {
+            if (!active) return;
             const p = result.data as Record<string, unknown> | null;
             setIsAdmin((p?.is_admin as boolean) ?? false);
             setDisplayName((p?.display_name as string) ?? null);
@@ -86,6 +92,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     });
 
     supabase.auth.getSession().then(async ({ data: { session } }: { data: { session: Session | null } }) => {
+      if (!active) return;
       setUser(session?.user ?? null);
       if (session?.user) {
         const { data } = await supabase
@@ -93,6 +100,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
           .select("is_admin, display_name, avatar_url")
           .eq("id", session.user.id)
           .single();
+        if (!active) return;
         setIsAdmin((data as Record<string, unknown> | null)?.is_admin as boolean ?? false);
         setDisplayName((data as Record<string, unknown> | null)?.display_name as string ?? null);
         setAvatarUrl((data as Record<string, unknown> | null)?.avatar_url as string ?? null);
@@ -101,6 +109,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     });
 
     return () => {
+      active = false;
       subscription.unsubscribe();
     };
   }, []);

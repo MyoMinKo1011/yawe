@@ -42,7 +42,10 @@ export function useTours() {
   }, []);
 
   useEffect(() => {
-    fetchTours();
+    const timer = window.setTimeout(() => {
+      void fetchTours();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchTours]);
 
   const saveTour = useCallback(

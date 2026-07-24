@@ -1,7 +1,7 @@
 export interface SearchIntent {
   category?: string;
   filters?: {
-    price_range?: string[];
+    price_range?: string;
     cuisine_type?: string;
     star_rating?: number;
     sub_category?: string;
@@ -30,7 +30,7 @@ Output format:
 {
   "category": "restaurant" | "hotel" | "pagoda" | "archaeological_site" | "monument" | "attraction" | "ktv" | "transportation" | "convenience_store" | "pharmacy" | "market" | "school" | "hospital" | "bank_atm" | "police_station" | "gas_station" | "post_office" | "park" | "gym_fitness" | "coffee_shop" | "bakery" | "salon" | null,
   "filters": {
-    "price_range": ["$"] | ["$$"] | ["$$$"] | ["$$$$"] | null,
+    "price_range": "$" | "$$" | "$$$" | "$$$$" | null,
     "cuisine_type": string | null,
     "star_rating": 1 | 2 | 3 | 4 | 5 | null,
     "sub_category": string | null,
@@ -73,3 +73,124 @@ BURMESE → ENGLISH MAPPINGS:
 - Use "search_term" for free-text amenity keywords not covered by structured filters (e.g., "ocean view", "garden").
 
 Respond with ONLY the JSON object. No markdown, no explanation, no code fences.`;
+
+const CATEGORIES = new Set([
+  "restaurant",
+  "hotel",
+  "pagoda",
+  "archaeological_site",
+  "monument",
+  "attraction",
+  "ktv",
+  "transportation",
+  "convenience_store",
+  "pharmacy",
+  "market",
+  "school",
+  "hospital",
+  "bank_atm",
+  "police_station",
+  "gas_station",
+  "post_office",
+  "park",
+  "gym_fitness",
+  "coffee_shop",
+  "bakery",
+  "salon",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export function normalizeSearchIntent(value: unknown): SearchIntent | null {
+  if (!isRecord(value)) return null;
+
+  const rawFilters = isRecord(value.filters) ? value.filters : {};
+  const rawPrice = Array.isArray(rawFilters.price_range)
+    ? rawFilters.price_range[0]
+    : rawFilters.price_range;
+  const priceRange =
+    typeof rawPrice === "string" &&
+    ["$", "$$", "$$$", "$$$$"].includes(rawPrice)
+      ? rawPrice
+      : undefined;
+
+  const filters: NonNullable<SearchIntent["filters"]> = {};
+  if (priceRange) filters.price_range = priceRange;
+
+  const stringFilterKeys = [
+    "cuisine_type",
+    "sub_category",
+    "market_type",
+    "transport_type",
+    "hospital_type",
+    "institution_type",
+    "salon_type",
+  ] as const;
+  for (const key of stringFilterKeys) {
+    if (typeof rawFilters[key] === "string") {
+      filters[key] = rawFilters[key].slice(0, 100);
+    }
+  }
+
+  const starRating = Number(rawFilters.star_rating);
+  if (Number.isInteger(starRating) && starRating >= 1 && starRating <= 5) {
+    filters.star_rating = starRating;
+  }
+
+  for (const key of [
+    "has_wifi",
+    "has_ac",
+    "has_delivery",
+    "is_24hr",
+  ] as const) {
+    if (typeof rawFilters[key] === "boolean") {
+      filters[key] = rawFilters[key];
+    }
+  }
+
+  if (Array.isArray(rawFilters.amenities)) {
+    filters.amenities = rawFilters.amenities
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim().slice(0, 60))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+
+  const rawAction = value.reply_action;
+  const replyAction =
+    rawAction === "search" || rawAction === "guide" || rawAction === "chat"
+      ? rawAction
+      : "chat";
+  const radius = Number(value.radius_km);
+
+  return {
+    category:
+      typeof value.category === "string" && CATEGORIES.has(value.category)
+        ? value.category
+        : undefined,
+    filters,
+    search_term:
+      typeof value.search_term === "string"
+        ? value.search_term.trim().slice(0, 120)
+        : undefined,
+    near_place:
+      typeof value.near_place === "string"
+        ? value.near_place.trim().slice(0, 120)
+        : undefined,
+    radius_km:
+      Number.isFinite(radius) && radius > 0
+        ? Math.min(Math.max(radius, 0.5), 50)
+        : undefined,
+    sort_by:
+      value.sort_by === "distance" || value.sort_by === "rating"
+        ? value.sort_by
+        : undefined,
+    reply_intro:
+      typeof value.reply_intro === "string"
+        ? value.reply_intro.trim().slice(0, 300)
+        : "",
+    reply_action: replyAction,
+  };
+}
