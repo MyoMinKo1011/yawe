@@ -42,11 +42,14 @@ export function useFavorites() {
   }, []);
 
   useEffect(() => {
-    fetchFavorites();
+    const timer = window.setTimeout(() => {
+      void fetchFavorites();
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [fetchFavorites]);
 
   const addFavorite = useCallback(
-    async (placeId: string, placeName?: string) => {
+    async (placeId: string) => {
       setActionLoading(true);
       try {
         const supabase = createClient();

@@ -11,10 +11,55 @@ import { useGeolocation } from "@/hooks/useGeolocation";
 import type { DynamicRendererAction } from "@/components/chat/DynamicRenderer";
 import type { NearbyPlace, GeoPosition } from "@/lib/types";
 import { toast } from "sonner";
-import { MapPin, AlertTriangle } from "lucide-react";
+import {
+  MapPin,
+  AlertTriangle,
+  Compass,
+  Utensils,
+  Landmark,
+  Hotel,
+  Coffee,
+  RotateCcw,
+} from "lucide-react";
+
+const SUGGESTIONS = [
+  {
+    label: "အကောင်းဆုံး မြန်မာစားသောက်ဆိုင်များ",
+    query: "ပြည်မြို့ရဲ့ အကောင်းဆုံး မြန်မာစားသောက်ဆိုင်များ",
+    icon: Utensils,
+  },
+  {
+    label: "လည်ပတ်စရာ ဘုရားစေတီများ",
+    query: "လည်ပတ်စရာ ဘုရားစေတီများ",
+    icon: Landmark,
+  },
+  {
+    label: "တစ်ရက်တာ ခရီးစဉ်",
+    query: "တစ်ရက်တာ ခရီးစဉ် စီစဉ်ပေးပါ",
+    icon: Compass,
+  },
+  {
+    label: "အဆင့်ကောင်းတဲ့ ဟိုတယ်များ",
+    query: "အဆင့်ကောင်းတဲ့ ဟိုတယ်များ",
+    icon: Hotel,
+  },
+  {
+    label: "အနီးအနားက ကော်ဖီဆိုင်များ",
+    query: "အနီးအနားက ကော်ဖီဆိုင်များ",
+    icon: Coffee,
+  },
+] as const;
 
 export function ChatView() {
-  const { messages, loading, sendMessage } = useChat();
+  const {
+    messages,
+    loading,
+    sessionLoading,
+    error,
+    sessionId,
+    sendMessage,
+    startNewSession,
+  } = useChat();
   const { location, error: geoError, loading: geoLoading, getLocation } = useGeolocation();
   const { displayName, avatarUrl } = useSupabase();
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -43,7 +88,11 @@ export function ChatView() {
   }, [geoError]);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    bottomRef.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    });
   }, [messages]);
 
   const handleAction = useCallback(
@@ -112,37 +161,61 @@ export function ChatView() {
   );
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 max-w-3xl mx-auto w-full px-4">
+    <div className="flex flex-col flex-1 min-h-0 max-w-4xl mx-auto w-full px-3 sm:px-5">
       {messages.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center text-center space-y-4">
-          <div className="space-y-2">
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight px-2">
+        <div className="flex flex-1 flex-col items-center justify-center text-center py-8 sm:py-12">
+          <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/15 bg-primary/10 text-primary shadow-sm">
+            <Compass size={26} />
+          </div>
+          <div className="space-y-3">
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
+              Your local Pyay guide
+            </p>
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight px-2 text-balance">
               ပြည်မြို့ကို AI ဖြင့် ရှာဖွေပါ
             </h1>
-            <p className="text-muted-foreground max-w-md text-sm sm:text-base px-2">
+            <p className="text-muted-foreground max-w-xl text-sm sm:text-base px-2 leading-7 text-balance">
               ပြည်မြို့အကြောင်း မေးမြန်းပါ — စားသောက်ဆိုင်များ၊ ဘုရားများ၊
               ဟိုတယ်များ၊ ခရီးစဉ်များ နှင့် အခြားအကြောင်းအရာများ
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 justify-center">
-            {[
-              "ပြည်မြို့ရဲ့ အကောင်းဆုံး မြန်မာစားသောက်ဆိုင်များ",
-              "လည်ပတ်စရာ ဘုရားစေတီများ",
-              "တစ်ရက်တာ ခရီးစဉ် စီစဉ်ပေးပါ",
-              "အဆင့်ကောင်းတဲ့ ဟိုတယ်များ",
-              "အနီးအနားက ကော်ဖီဆိုင်များ",
-            ].map((q) => (
+          <div className="mt-7 grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+            {SUGGESTIONS.map(({ label, query, icon: Icon }) => (
               <button
-                key={q}
-                onClick={() => sendMessage(q, location?.lat, location?.lng)}
-                className="px-2.5 py-1.5 text-xs sm:text-sm rounded-full border border-border hover:bg-muted transition-colors max-w-[90vw] truncate"
+                key={query}
+                type="button"
+                disabled={sessionLoading || !sessionId}
+                onClick={() =>
+                  sendMessage(query, location?.lat, location?.lng)
+                }
+                className="group flex items-center gap-3 rounded-2xl border border-border/80 bg-card/70 px-4 py-3 text-left text-sm shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:bg-card hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
               >
-                {q}
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-muted text-muted-foreground transition-colors group-hover:bg-primary/10 group-hover:text-primary">
+                  <Icon size={15} />
+                </span>
+                <span className="leading-6">{label}</span>
               </button>
             ))}
           </div>
-          <div className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground mt-3">
-            {geoLoading ? (
+          <div
+            className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground mt-5 min-h-5"
+            aria-live="polite"
+          >
+            {sessionLoading ? (
+              <>
+                <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                စကားပြောခန်း ပြင်ဆင်နေသည်...
+              </>
+            ) : error && !sessionId ? (
+              <button
+                type="button"
+                onClick={() => startNewSession()}
+                className="inline-flex items-center gap-1.5 text-destructive hover:underline"
+              >
+                <RotateCcw size={12} />
+                {error} ထပ်ကြိုးစားရန်
+              </button>
+            ) : geoLoading ? (
               <>
                 <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
                 နေရာရှာဖွေနေသည်...
@@ -161,16 +234,16 @@ export function ChatView() {
           </div>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto py-4 space-y-4 scrollbar-none min-w-0">
+        <div className="flex-1 overflow-y-auto py-5 sm:py-7 space-y-6 scrollbar-none min-w-0">
           {messages.map((msg) => (
             <ChatMessage key={msg.id} message={msg} displayName={displayName} avatarUrl={avatarUrl} onAction={handleAction} disabled={saving} />
           ))}
           {loading && (
-            <div className="flex items-start gap-3">
-              <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                <span className="text-xs font-bold text-primary">AI</span>
+            <div className="flex items-start gap-3" aria-live="polite">
+              <div className="h-8 w-8 rounded-xl bg-primary/10 flex items-center justify-center shrink-0">
+                <Compass size={15} className="text-primary animate-pulse" />
               </div>
-              <div className="space-y-2 flex-1">
+              <div className="space-y-2 flex-1 rounded-2xl rounded-tl-md border border-border/70 bg-card p-4">
                 <Skeleton className="h-4 w-3/4" />
                 <Skeleton className="h-4 w-1/2" />
                 <Skeleton className="h-4 w-2/3" />
@@ -181,8 +254,23 @@ export function ChatView() {
         </div>
       )}
 
-      <div className="sticky bottom-0 bg-background pt-2 pb-3 sm:py-4 border-t border-border px-1 sm:px-0">
-        <ChatInput onSubmit={(msg) => sendMessage(msg, location?.lat, location?.lng)} loading={loading} />
+      <div className="sticky bottom-0 bg-gradient-to-t from-background via-background to-background/0 pt-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] px-1 sm:px-0">
+        {error && sessionId && !loading && (
+          <div
+            className="mb-2 flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+            role="alert"
+          >
+            <AlertTriangle size={13} className="shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+        <ChatInput
+          onSubmit={(msg) =>
+            sendMessage(msg, location?.lat, location?.lng)
+          }
+          loading={loading}
+          disabled={sessionLoading || !sessionId}
+        />
         <div className="flex items-center gap-1.5 justify-center text-xs text-muted-foreground mt-1.5 h-5">
           {geoLoading ? (
             <>

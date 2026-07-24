@@ -15,7 +15,6 @@ import {
   MapPin,
   Star,
   Clock,
-  Navigation2,
   LocateFixed,
 } from "lucide-react";
 
@@ -275,6 +274,12 @@ export function DirectionsPopup({
             <h2 className="text-sm sm:text-base font-bold mt-0.5 leading-snug truncate">
               {placeName}
             </h2>
+            {placeAddress && (
+              <p className="mt-1 flex items-start gap-1 text-[11px] text-muted-foreground">
+                <MapPin size={11} className="mt-0.5 shrink-0" />
+                <span className="line-clamp-1">{placeAddress}</span>
+              </p>
+            )}
             <div className="flex items-center gap-2 mt-0.5 flex-wrap text-xs">
               {placeRating ? (
                 <span className="flex items-center gap-0.5">
@@ -286,6 +291,9 @@ export function DirectionsPopup({
               {!routeData && placeDistanceKm != null && placeDistanceKm > 0 ? (
                 <span className="text-muted-foreground">
                   🚗 {formatDistance(placeDistanceKm)}
+                  {placeDurationSec != null && placeDurationSec > 0
+                    ? ` · ~${formatDuration(placeDurationSec)}`
+                    : ""}
                 </span>
               ) : null}
               {routeData && routeData.distance > 0 ? (
@@ -301,6 +309,7 @@ export function DirectionsPopup({
               onClose();
             }}
             className="w-7 h-7 sm:w-8 sm:h-8 rounded-full hover:bg-muted flex items-center justify-center shrink-0"
+            aria-label="လမ်းညွှန်ပိတ်ရန်"
           >
             <X size={15} />
           </button>

@@ -1,9 +1,16 @@
 import type { NearbyPlace, PlaceCategory } from "@/lib/types";
 import { createClient } from "@/lib/supabase/server";
-import { getDrivingDistances } from "@/lib/routing/matrix";
+
+type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+function createPlacesQuery(supabase: SupabaseClient) {
+  return supabase.from("places").select("*");
+}
+
+type PlacesQuery = ReturnType<typeof createPlacesQuery>;
 
 function applyDataFilters(
-  query: any,
+  query: PlacesQuery,
   filters: Record<string, unknown>
 ) {
   if (filters.price_range) query = query.eq("data->>price_range", filters.price_range as string);
@@ -54,15 +61,21 @@ export async function searchPlaces(
   limit: number = 25
 ): Promise<NearbyPlace[]> {
   const supabase = await createClient();
-  let query = supabase.from("places").select("*");
+  let query = createPlacesQuery(supabase);
 
   if (category) query = query.eq("category", category);
 
   query = applyDataFilters(query, filters);
 
   if (searchTerm) {
+    const safeTerm = searchTerm
+      .replace(/[,().:*"'\\]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    if (!safeTerm) return [];
     query = query.or(
-      `name.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%,data->>specialities.ilike.%${searchTerm}%,data->>cuisine_type.ilike.%${searchTerm}%,data->>popular_drinks.ilike.%${searchTerm}%,data->>popular_for.ilike.%${searchTerm}%,data->>amenities.ilike.%${searchTerm}%`
+      `name.ilike.%${safeTerm}%,description.ilike.%${safeTerm}%,data->>specialities.ilike.%${safeTerm}%,data->>cuisine_type.ilike.%${safeTerm}%,data->>popular_drinks.ilike.%${safeTerm}%,data->>popular_for.ilike.%${safeTerm}%,data->>amenities.ilike.%${safeTerm}%`
     );
   }
 

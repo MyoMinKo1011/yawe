@@ -7,9 +7,9 @@ import { z } from "zod";
 import type { NearbyPlace } from "@/lib/types";
 
 const chatSchema = z.object({
-  message: z.string().min(1),
-  lat: z.number().optional(),
-  lng: z.number().optional(),
+  message: z.string().trim().min(1).max(2_000),
+  lat: z.number().finite().min(-90).max(90).optional(),
+  lng: z.number().finite().min(-180).max(180).optional(),
   session_id: z.string().uuid().optional(),
 });
 
@@ -31,17 +31,66 @@ export async function POST(request: NextRequest) {
     }
 
     let sessionId = session_id;
-    if (!sessionId) {
-      const { data: sessionData } = await supabase.from("chat_sessions").insert({
-        user_id: user.id, title: message.slice(0, 100), lat: lat ?? null, lng: lng ?? null,
-      }).select().single();
-      if (sessionData) sessionId = sessionData.id;
+    if (sessionId) {
+      const { data: existingSession } = await supabase
+        .from("chat_sessions")
+        .select("id")
+        .eq("id", sessionId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!existingSession) {
+        return NextResponse.json(
+          { error: "Chat session not found" },
+          { status: 404 },
+        );
+      }
+    } else {
+      const { data: sessionData, error: sessionError } = await supabase
+        .from("chat_sessions")
+        .insert({
+          user_id: user.id,
+          title: message.slice(0, 100),
+          lat: lat ?? null,
+          lng: lng ?? null,
+        })
+        .select()
+        .single();
+      if (sessionError || !sessionData) {
+        throw new Error("Unable to create chat session");
+      }
+      sessionId = sessionData.id;
     }
 
-    if (sessionId) {
-      await supabase.from("chat_messages").insert({
-        session_id: sessionId, role: "user", content: message, metadata: { lat, lng },
+    // Read the prior conversation before storing the current message so it is
+    // not sent to the model twice.
+    const { data: historyMessages } = await supabase
+      .from("chat_messages")
+      .select("role, content")
+      .eq("session_id", sessionId)
+      .order("created_at", { ascending: true })
+      .limit(20);
+
+    const conversationHistory =
+      (
+        historyMessages as {
+          role: "user" | "assistant";
+          content: string;
+        }[] | null
+      )?.map((historyMessage) => ({
+        role: historyMessage.role,
+        content: historyMessage.content,
+      })) ?? undefined;
+
+    const { error: userMessageError } = await supabase
+      .from("chat_messages")
+      .insert({
+        session_id: sessionId,
+        role: "user",
+        content: message,
+        metadata: { lat, lng },
       });
+    if (userMessageError) {
+      throw new Error("Unable to save user message");
     }
 
     // ---- STEP 1: Extract search intent (fast, no place data) ----
@@ -50,7 +99,6 @@ export async function POST(request: NextRequest) {
     const userLat = lat ?? 18.8244;
     const userLng = lng ?? 95.2179;
     let availablePlaces: NearbyPlace[] = [];
-    let intentContext = "";
 
     if (intent) {
       let searchLat = userLat;
@@ -99,8 +147,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Fallback: no intent or casual chat — query nearby places
-    if (!availablePlaces.length) {
+    // Only casual and guide requests receive general nearby suggestions.
+    // An explicit search with zero matches must stay empty rather than quietly
+    // substituting unrelated places.
+    if (
+      !availablePlaces.length &&
+      (!intent || intent.reply_action !== "search")
+    ) {
       const { data: places } = await supabase.rpc("nearby_places_all", {
         center_lat: userLat, center_lng: userLng, radius_km: 20, place_categories: null,
       });
@@ -117,33 +170,46 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ---- STEP 3: Conversation history ----
-    const { data: historyMessages } = sessionId
-      ? await supabase.from("chat_messages").select("role, content").eq("session_id", sessionId).order("created_at", { ascending: true }).limit(20)
-      : { data: [] };
-
-    const conversationHistory = (historyMessages as { role: string; content: string }[] | null)?.map((m) => ({
-      role: m.role as "user" | "assistant", content: m.content,
-    })) ?? undefined;
-
-    // ---- STEP 4: Generate response with filtered places ----
-    const finalMessage = intent?.reply_intro ? `${intent.reply_intro}\n\n${message}` : message;
-    const aiResponse = await chatWithAI(
-      finalMessage,
-      availablePlaces,
-      lat != null && lng != null ? { lat, lng } : null,
-      conversationHistory
-    );
+    // ---- STEP 3: Generate response with filtered places ----
+    const finalMessage = intent?.reply_intro
+      ? `${intent.reply_intro}\n\n${message}`
+      : message;
+    const noSearchResults =
+      intent?.reply_action === "search" && availablePlaces.length === 0;
+    const noResultsReply =
+      "တောင်းပန်ပါသည်။ သင်ရှာဖွေသော အချက်အလက်နှင့် ကိုက်ညီသည့် နေရာကို အတည်ပြုထားသော ဒေတာထဲတွင် မတွေ့ရပါ။ ရှာဖွေမှုကို ပိုကျယ်ပြန့်စွာ ထပ်မံမေးမြန်းနိုင်ပါသည်။";
+    const aiResponse = noSearchResults
+      ? {
+          reply: noResultsReply,
+          ui_components: [
+            {
+              type: "text" as const,
+              props: { content: noResultsReply },
+            },
+          ],
+          places: [],
+        }
+      : await chatWithAI(
+          finalMessage,
+          availablePlaces,
+          lat != null && lng != null ? { lat, lng } : null,
+          conversationHistory,
+        );
 
     if (sessionId) {
       await supabase.from("chat_messages").insert({
         session_id: sessionId, role: "assistant", content: aiResponse.reply,
-        metadata: { ui_components: aiResponse.ui_components, place_count: aiResponse.places?.length ?? 0, intent },
+        metadata: {
+          ui_components: aiResponse.ui_components,
+          places: aiResponse.places,
+          place_count: aiResponse.places?.length ?? 0,
+          intent,
+        },
       });
       await supabase.from("chat_sessions").update({ updated_at: new Date().toISOString() }).eq("id", sessionId);
     }
 
-    if (lat && lng) {
+    if (lat != null && lng != null) {
       await supabase.from("search_history").insert({ user_id: user.id, query: message, lat, lng });
     }
 

@@ -57,7 +57,8 @@ function safeString(val: unknown): string {
 }
 
 function safeNumber(val: unknown, fallback: number = 0): number {
-  if (typeof val === "number") return val;
+  const number = typeof val === "number" ? val : Number(val);
+  if (Number.isFinite(number)) return number;
   return fallback;
 }
 
@@ -95,18 +96,38 @@ export function DynamicRenderer({
           }
 
           case "map": {
-            const center =
-              (p(comp, "center") as { lat: number; lng: number }) ?? {
-                lat: 18.8244,
-                lng: 95.2179,
-              };
+            const rawCenter = p(comp, "center") as
+              | { lat?: unknown; lng?: unknown }
+              | undefined;
+            const center = {
+              lat: safeNumber(rawCenter?.lat, 18.8244),
+              lng: safeNumber(rawCenter?.lng, 95.2179),
+            };
             const zoom = safeNumber(p(comp, "zoom"), 13);
             const markers = safeArray<{
               lat: number;
               lng: number;
-              label: string;
+              label?: string;
+              title?: string;
+              name?: string;
               place_type?: string;
-            }>(p(comp, "markers"));
+            }>(p(comp, "markers"))
+              .map((marker) => ({
+                lat: safeNumber(marker.lat, Number.NaN),
+                lng: safeNumber(marker.lng, Number.NaN),
+                label: safeString(
+                  marker.label ?? marker.title ?? marker.name,
+                ),
+                place_type: marker.place_type,
+              }))
+              .filter(
+                (marker) =>
+                  Number.isFinite(marker.lat) &&
+                  Number.isFinite(marker.lng) &&
+                  Math.abs(marker.lat) <= 90 &&
+                  Math.abs(marker.lng) <= 180,
+              );
+            if (!markers.length) return null;
             return (
               <MapBlock
                 key={componentKey}
@@ -125,12 +146,21 @@ export function DynamicRenderer({
 
             const rawPlaces = p(comp, "places");
             const inlinePlaces = safeArray<NearbyPlace>(rawPlaces).filter(isNearbyPlace);
+            const inlinePlaceIds = inlinePlaces.map((place) => place.place_id);
+            const requestedIds =
+              cardPlaceIds.length > 0 ? cardPlaceIds : inlinePlaceIds;
+            const canonicalPlaces = requestedIds
+              .map((placeId) =>
+                places.find((place) => place.place_id === placeId),
+              )
+              .filter((place): place is NearbyPlace => Boolean(place));
 
-            const resolvedPlaces = inlinePlaces.length > 0
-              ? inlinePlaces
-              : cardPlaceIds.length > 0
-                ? places.filter((pl) => cardPlaceIds.includes(pl.place_id))
-                : places.slice(0, 8);
+            const resolvedPlaces =
+              canonicalPlaces.length > 0
+                ? canonicalPlaces
+                : inlinePlaces.length > 0
+                  ? inlinePlaces
+                  : places.slice(0, 8);
 
             return (
               <div key={componentKey} className="space-y-2">
@@ -156,7 +186,11 @@ export function DynamicRenderer({
 
             let place: NearbyPlace | undefined;
             if (isNearbyPlace(rawPlace)) {
-              place = rawPlace;
+              place =
+                places.find(
+                  (candidate) =>
+                    candidate.place_id === rawPlace.place_id,
+                ) ?? rawPlace;
             } else if (placeId) {
               place = places.find((pl) => pl.place_id === placeId);
             }
@@ -307,7 +341,14 @@ export function DynamicRenderer({
           }
 
           default:
-            return null;
+            return (
+              <p
+                key={componentKey}
+                className="rounded-xl border border-dashed border-border px-3 py-2 text-xs text-muted-foreground"
+              >
+                ဤအကြောင်းအရာပုံစံကို မပြသနိုင်သေးပါ။
+              </p>
+            );
         }
       })}
     </div>

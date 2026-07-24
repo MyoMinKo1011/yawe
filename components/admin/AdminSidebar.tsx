@@ -1,50 +1,153 @@
 "use client";
 
-import { cn } from "@/lib/utils";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Store, Upload, Shield } from "lucide-react";
+import {
+  ArrowUpRight,
+  Database,
+  LayoutDashboard,
+  Plus,
+  ShieldCheck,
+  Store,
+  Upload,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
 
 const navItems = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/admin/places", label: "Places", icon: Store },
-  { href: "/admin/import", label: "Import", icon: Upload },
+  {
+    href: "/admin",
+    label: "Overview",
+    shortLabel: "Overview",
+    icon: LayoutDashboard,
+  },
+  {
+    href: "/admin/places",
+    label: "Places",
+    shortLabel: "Places",
+    icon: Store,
+  },
+  {
+    href: "/admin/import",
+    label: "Import & export",
+    shortLabel: "Data",
+    icon: Upload,
+  },
 ];
 
 export function AdminSidebar() {
   const pathname = usePathname();
 
+  function isActive(href: string) {
+    return href === "/admin"
+      ? pathname === "/admin"
+      : pathname.startsWith(href);
+  }
+
   return (
-    <aside className="w-52 xl:w-56 shrink-0 border-r border-border bg-muted/20 hidden sm:block">
-      <div className="sticky top-14 flex flex-col px-3 py-4 max-h-[calc(100vh-3.5rem)] overflow-y-auto">
-        <div className="flex items-center gap-2 px-3 mb-6">
-          <Shield size={18} className="text-primary" />
-          <span className="font-semibold text-sm">Admin Panel</span>
+    <>
+      <aside className="hidden w-60 shrink-0 border-r border-border bg-background sm:flex sm:flex-col">
+        <div className="border-b border-border px-5 py-5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm shadow-primary/20">
+              <ShieldCheck size={19} />
+            </div>
+            <div>
+              <p className="text-sm font-semibold">ywae admin</p>
+              <p className="text-[11px] text-muted-foreground">
+                Content operations
+              </p>
+            </div>
+          </div>
         </div>
-        <nav className="flex flex-col gap-1">
-          {navItems.map((item) => {
-            const isActive =
-              item.href === "/admin"
-                ? pathname === "/admin"
-                : pathname.startsWith(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors",
-                  isActive
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                )}
-              >
-                <item.icon size={16} />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-      </div>
-    </aside>
+
+        <div className="flex min-h-0 flex-1 flex-col p-3">
+          <p className="px-3 pb-2 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            Workspace
+          </p>
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const active = isActive(item.href);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors",
+                    active
+                      ? "bg-primary/10 font-medium text-primary"
+                      : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <item.icon size={17} />
+                  <span className="flex-1">{item.label}</span>
+                  {active && (
+                    <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+                  )}
+                </Link>
+              );
+            })}
+          </nav>
+
+          <Link
+            href="/admin/places/new"
+            className="mt-4 flex items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+          >
+            <Plus size={16} />
+            Add a place
+          </Link>
+
+          <div className="mt-auto space-y-3 p-2">
+            <div className="rounded-xl border border-border bg-muted/40 p-3">
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <Database size={14} className="text-emerald-600" />
+                Supabase workspace
+              </div>
+              <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
+                Changes here update the live place directory.
+              </p>
+            </div>
+            <Link
+              href="/explore"
+              className="flex items-center justify-between px-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
+            >
+              View public experience
+              <ArrowUpRight size={13} />
+            </Link>
+          </div>
+        </div>
+      </aside>
+
+      <nav
+        className="flex shrink-0 items-stretch overflow-x-auto border-b border-border bg-background px-2 sm:hidden"
+        aria-label="Admin navigation"
+      >
+        {navItems.map((item) => {
+          const active = isActive(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={cn(
+                "relative flex min-w-20 flex-1 flex-col items-center gap-1 px-3 py-2.5 text-[11px] font-medium",
+                active ? "text-primary" : "text-muted-foreground",
+              )}
+            >
+              <item.icon size={17} />
+              {item.shortLabel}
+              {active && (
+                <span className="absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </Link>
+          );
+        })}
+        <Link
+          href="/admin/places/new"
+          className="flex min-w-16 flex-col items-center gap-1 px-3 py-2.5 text-[11px] font-medium text-primary"
+        >
+          <Plus size={17} />
+          Add
+        </Link>
+      </nav>
+    </>
   );
 }
